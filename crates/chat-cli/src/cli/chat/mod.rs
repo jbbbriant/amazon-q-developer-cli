@@ -5,7 +5,7 @@ mod conversation;
 mod input_source;
 mod message;
 mod parse;
-use std::path::MAIN_SEPARATOR;
+use std::path::{MAIN_SEPARATOR, PathBuf};
 pub mod checkpoint;
 mod line_tracker;
 mod parser;
@@ -1871,7 +1871,16 @@ impl ChatSession {
         };
 
         // Save the final agent config to file
-        if let Err(err) = save_agent_config(os, &final_agent_config, agent_name, is_global).await {
+        let active_agent_dir = if !is_global {
+            self.conversation.agents.get_active()
+                .and_then(|agent| agent.path.as_ref())
+                .and_then(|path| path.parent())
+                .map(|dir| dir.to_path_buf())
+        } else {
+            None
+        };
+        
+        if let Err(err) = save_agent_config(os, &final_agent_config, agent_name, is_global, active_agent_dir).await {
             execute!(
                 self.stderr,
                 style::SetForegroundColor(Color::Red),
@@ -4430,10 +4439,18 @@ mod tests {
 }
 
 // Helper method to save the agent config to file
-async fn save_agent_config(os: &mut Os, config: &Agent, agent_name: &str, is_global: bool) -> Result<(), ChatError> {
+async fn save_agent_config(
+    os: &mut Os, 
+    config: &Agent, 
+    agent_name: &str, 
+    is_global: bool,
+    active_agent_dir: Option<PathBuf>
+) -> Result<(), ChatError> {
     let config_dir = if is_global {
         directories::chat_global_agent_path(os)
             .map_err(|e| ChatError::Custom(format!("Could not find global agent directory: {}", e).into()))?
+    } else if let Some(dir) = active_agent_dir {
+        dir
     } else {
         directories::chat_local_agent_dir(os)
             .map_err(|e| ChatError::Custom(format!("Could not find local agent directory: {}", e).into()))?
